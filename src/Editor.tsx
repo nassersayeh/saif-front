@@ -5,12 +5,21 @@ import {
 	methods,
 	amount,
 	cents,
-	mul,
+	mul, roundQty, lineValue,
 	sum,
 	api,
 	type Row,
 } from "./shared";
 import { Barcode } from "./Table";
+function quantityInput(value: string) {
+	return value.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632)).replace(/[٫,،]/g, ".");
+}
+function parseQty(value: unknown) {
+	const q = Number(value || 0);
+	if ((!!value && !/^\d*\.?\d{0,3}$/.test(String(value))) || !Number.isFinite(q) || q < 0 || q > 1e7 || roundQty(q) !== q)
+		throw Error("أدخل كمية موجبة حتى ثلاث خانات عشرية");
+	return q;
+}
 const money = "cost price opening limit amount discount extra tax".split(" ");
 const labels: Row = {
 	name: "الاسم",
@@ -205,6 +214,7 @@ export default function Editor({
 					return null;
 				const bool = ["percent", "damaged"].includes(k),
 					date = ["date", "due", "first", "issue"].includes(k),
+					fractional = k === "qty" || k === "min",
 					numeric =
 						money.includes(k) ||
 						["min", "qty", "count", "width", "height"].includes(k);
@@ -309,12 +319,13 @@ export default function Editor({
 											? "checkbox"
 											: date
 												? "date"
-												: numeric
+												: numeric && !fractional
 													? "number"
 													: "text"
 									}
 									list={suggestions.length ? "cats" : undefined}
 									min="0"
+									inputMode={fractional ? "decimal" : undefined}
 									step={money.includes(k) ? ".01" : "1"}
 									checked={!!f[k]}
 									placeholder={
@@ -327,7 +338,7 @@ export default function Editor({
 										update(
 											bool
 												? e.target.checked
-												: numeric && !money.includes(k)
+												: fractional ? quantityInput(e.target.value) : numeric && !money.includes(k)
 													? Number(e.target.value)
 													: e.target.value,
 										)
@@ -351,21 +362,23 @@ export default function Editor({
 		find("");
 		fail("");
 		const i = lines.findIndex((l) => l.id === p.id);
-		if (sale && (lines[i]?.qty || 0) >= p.stock)
+		const current = Number(lines[i]?.qty || 0);
+		if (sale && current >= p.stock)
 			return fail("الكمية غير كافية");
-		if (i >= 0) edit(i, { qty: lines[i].qty + 1 });
+		const qty = roundQty(Math.min(current + 1, sale ? p.stock : Infinity));
+		if (i >= 0) edit(i, { qty });
 		else
 			change({
 				items: [
 					...lines,
-					{ id: p.id, qty: 1, price: (sale ? p.price : p.cost) / 100 },
+					{ id: p.id, qty, price: (sale ? p.price : p.cost) / 100 },
 				],
 			});
 	}
 	function edit(i: number, v: Row) {
 		change({ items: lines.map((l, j) => (i === j ? { ...l, ...v } : l)) });
 	}
-	const base = lines.reduce((a, l) => a + num(l.price) * l.qty, 0),
+	const base = lines.reduce((a, l) => a + lineValue(num(l.price), Number(l.qty) || 0), 0),
 		discount = f.percent ? mul(base, num(f.discount), 10000) : num(f.discount),
 		tax = sale ? mul(base - discount, cfg.tax || 0, 10000) : 0,
 		total = base - discount + tax + num(f.extra);
@@ -417,11 +430,18 @@ export default function Editor({
 				paper: f.paper || "A4",
 				to: f.to || accounts[0],
 				kind,
-				items: lines.map((l) => ({ ...l, price: cents(l.price) })),
+				qty: parseQty(f.qty),
+				min: parseQty(f.min),
+				items: lines.map((l) => ({ ...l, qty: parseQty(l.qty), price: cents(l.price) })),
 				account: f.account || "الصندوق",
 			};
 			for (const k of money) body[k] = cents(f[k]);
 			if (invoice) {
+				for (const item of body.items) {
+					if (!item.qty) throw Error("أدخل كمية أكبر من صفر");
+					if (sale && item.qty > products.find((p: Row) => p.id === item.id)?.stock)
+						throw Error("الكمية غير كافية");
+				}
 				if (f.method === "أقساط" && !sale) throw Error("الأقساط للمبيعات فقط");
 				if (
 					total < 0 ||
@@ -617,11 +637,10 @@ export default function Editor({
 									<label>
 										الكمية
 										<input
-											type="number"
-											min={1}
-											max={sale ? p?.stock : undefined}
+											type="text" inputMode="decimal" required
+											placeholder="6.5"
 											value={l.qty}
-											onChange={(e) => edit(i, { qty: +e.target.value })}
+											onChange={(e) => edit(i, { qty: quantityInput(e.target.value) })}
 										/>
 									</label>
 									<label>
@@ -633,7 +652,7 @@ export default function Editor({
 											onChange={(e) => edit(i, { price: e.target.value })}
 										/>
 									</label>
-									<b>{amount(l.qty * num(l.price))}</b>
+									<b>{amount(lineValue(num(l.price), Number(l.qty) || 0))}</b>
 									<button
 										type="button"
 										onClick={() =>
@@ -758,16 +777,14 @@ export default function Editor({
 						{kind === "return" &&
 							source.items.map((i: Row) => (
 								<label key={i.id}>
-									{i.name} · {i.qty - i.returned}
+									{i.name} · {roundQty(i.qty - i.returned)}
 									<input
-										type="number"
-										min="0"
-										max={i.qty - i.returned}
+										type="text" inputMode="decimal"
 										onChange={(e) =>
 											change({
 												items: [
 													...lines.filter((l) => l.id !== i.id),
-													{ id: i.id, qty: +e.target.value },
+													{ id: i.id, qty: quantityInput(e.target.value) },
 												],
 											})
 										}

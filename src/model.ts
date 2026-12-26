@@ -1,4 +1,4 @@
-import { sum, type Row } from "./shared";
+import { lineValue, sum, type Row } from "./shared";
 export const cols: Row = {
 	product:
 		"name barcode category supplier cost price stock sold profit margin status",
@@ -227,7 +227,7 @@ export function model(
 			...p,
 			supplierId: p.supplier,
 			supplierName: name(p.supplier),
-			saleValue: p.price * p.stock,
+			saleValue: lineValue(p.price || 0, p.stock),
 			purchased: sum(
 				moves.filter((m) => m.reason === "purchase"),
 				"qty",

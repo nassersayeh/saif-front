@@ -90,8 +90,13 @@ export function cents(v: any) {
 }
 export const mul = (a: number, b: number, d: number) =>
 	Number((BigInt(a) * BigInt(b) * 2n + BigInt(d)) / (2n * BigInt(d)));
+export const roundQty = (q: number) => Math.round(q * 1000) / 1000;
+export const lineValue = (price: number, q: number) =>
+	Number.isSafeInteger(Math.round(q * 1000)) ? mul(price, Math.round(q * 1000), 1000) : 0;
 export const sum = (a: Row[], field: string) =>
-	a.reduce((s, r) => s + (r[field] || 0), 0);
+	field === "qty"
+		? a.reduce((s, r) => s + Math.round(Number(r[field] || 0) * 1000), 0) / 1000
+		: a.reduce((s, r) => s + (r[field] || 0), 0);
 export const methods = [
 	"نقدي",
 	"تحويل بنكي",
