@@ -416,6 +416,7 @@ export default function Editor({
 			.toLowerCase()
 			.includes(search.toLowerCase()),
 	);
+	const customer = kind === "receipt" && list("customer").find((r: Row) => r.id === f.party);
 	const orders = list(kind === "receipt" ? "sale" : "purchase").filter(
 		(r: Row) => r.party === f.party && r.remaining > r.pending,
 	);
@@ -717,6 +718,15 @@ export default function Editor({
 						{fields(
 							"party amount method account notes " +
 								(kind === "voucher" && !f.party ? "name category ref" : ""),
+						)}
+						{customer && (
+							<div className="summary wide">
+								رصيد الزبون {amount(customer.balance)} ₪ · المتبقي بعد القبض {amount(customer.balance - num(f.amount))} ₪
+								<br />
+								{num(f.amount) > customer.balance
+									? "المبلغ أكبر من الرصيد المتاح للقبض."
+									: "تخصيص الفواتير اختياري. يُوزّع الباقي على أقدم الفواتير ثم الدين الافتتاحي."}
+							</div>
 						)}
 						{kind === "voucher" && f.party && (
 							<div className="summary wide">
